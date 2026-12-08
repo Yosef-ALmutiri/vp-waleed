@@ -1,10 +1,14 @@
-import javax.swing.*;
+package com.mycompany.rentalcarapp;
+
 import java.awt.*;
 import java.util.regex.Pattern;
+import javax.swing.*;
 
 public class RentalCarApp {
     private static final int FRAME_WIDTH = 800;
     private static final int FRAME_HEIGHT = 600;
+    // Demo password for the admin dashboard. A real app would store a hashed password.
+    private static final String ADMIN_PASSWORD = "admin123";
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(RentalCarApp::new);
@@ -15,14 +19,18 @@ public class RentalCarApp {
     }
 
     private void createMainPage() {
-        JFrame mainFrame = new JFrame("Main Page");
+        JFrame mainFrame = new JFrame("Car Rental");
         setupFrame(mainFrame);
 
         JPanel contentPanel = new JPanel();
-        contentPanel.add(new JLabel("Welcome to the Main Page!"));
+        contentPanel.add(new JLabel("Welcome to the Car Rental App! Click the profile icon to log in."));
         mainFrame.add(contentPanel, BorderLayout.CENTER);
 
-        JButton profileButton = new JButton(new ImageIcon("hero_offroad.jpg"));
+        // Scale the image down to the button size
+        Image profileImage = new ImageIcon("images/hero_offroad.jpg").getImage()
+                .getScaledInstance(40, 40, Image.SCALE_SMOOTH);
+        JButton profileButton = new JButton(new ImageIcon(profileImage));
+        profileButton.setToolTipText("Login / Sign Up");
         profileButton.setPreferredSize(new Dimension(40, 40));
         profileButton.setFocusPainted(false);
         profileButton.setBorder(BorderFactory.createEmptyBorder());
@@ -39,7 +47,7 @@ public class RentalCarApp {
     }
 
     private void createAuthPage(JFrame mainFrame) {
-        JFrame authFrame = new JFrame("Auth Page");
+        JFrame authFrame = new JFrame("Login");
         setupFrame(authFrame);
 
         JPanel centerPanel = new JPanel();
@@ -50,18 +58,20 @@ public class RentalCarApp {
         centerPanel.add(titleLabel);
         centerPanel.add(Box.createRigidArea(new Dimension(0, 20)));
 
-        JTextField usernameField = createTextField("Username");
+        JTextField emailField = createTextField("Email");
         JPasswordField passwordField = createPasswordField("Password");
 
-        centerPanel.add(usernameField);
+        centerPanel.add(emailField);
         centerPanel.add(passwordField);
         centerPanel.add(Box.createRigidArea(new Dimension(0, 20)));
 
         JButton loginButton = new JButton("Login");
         JButton signupButton = new JButton("Sign Up");
+        JButton adminLoginButton = new JButton("Admin Login");
         JPanel buttonPanel = new JPanel();
         buttonPanel.add(loginButton);
         buttonPanel.add(signupButton);
+        buttonPanel.add(adminLoginButton);
         centerPanel.add(buttonPanel);
 
         authFrame.add(centerPanel, BorderLayout.CENTER);
@@ -74,28 +84,43 @@ public class RentalCarApp {
         authFrame.add(backButton, BorderLayout.SOUTH);
 
         loginButton.addActionListener(e -> {
-            String username = usernameField.getText().trim();
+            String email = emailField.getText().trim();
             String password = new String(passwordField.getPassword());
 
-            if (username.isEmpty() || password.isEmpty()) {
-                JOptionPane.showMessageDialog(authFrame, "Username or password cannot be empty.", "Error", JOptionPane.ERROR_MESSAGE);
+            if (email.isEmpty() || password.isEmpty()) {
+                JOptionPane.showMessageDialog(authFrame, "Email or password cannot be empty.", "Error", JOptionPane.ERROR_MESSAGE);
+            } else if (!DataStore.checkLogin(email, password)) {
+                JOptionPane.showMessageDialog(authFrame, "Wrong email or password. New user? Click Sign Up.", "Error", JOptionPane.ERROR_MESSAGE);
             } else {
                 JOptionPane.showMessageDialog(authFrame, "Login Successful!", "Success", JOptionPane.INFORMATION_MESSAGE);
                 authFrame.dispose();
-                mainFrame.setVisible(true);
+                mainFrame.dispose();
+                new CustomerDashboard(email.toLowerCase());
             }
         });
 
         signupButton.addActionListener(e -> {
-            authFrame.dispose();
+            authFrame.setVisible(false);
             createSignupPage(authFrame, mainFrame);
+        });
+
+        adminLoginButton.addActionListener(e -> {
+            String adminPassword = JOptionPane.showInputDialog(authFrame, "Enter Admin Password:");
+            if (adminPassword == null) {
+                return; // cancelled
+            }
+            if (ADMIN_PASSWORD.equals(adminPassword)) {
+                new AdminDashboard();
+            } else {
+                JOptionPane.showMessageDialog(authFrame, "Invalid Admin Password.", "Error", JOptionPane.ERROR_MESSAGE);
+            }
         });
 
         authFrame.setVisible(true);
     }
 
     private void createSignupPage(JFrame authFrame, JFrame mainFrame) {
-        JFrame signupFrame = new JFrame("Sign Up Page");
+        JFrame signupFrame = new JFrame("Sign Up");
         setupFrame(signupFrame);
 
         JPanel centerPanel = new JPanel();
@@ -134,6 +159,8 @@ public class RentalCarApp {
 
             if (!isValidEmail(email)) {
                 JOptionPane.showMessageDialog(signupFrame, "Invalid email format.", "Error", JOptionPane.ERROR_MESSAGE);
+            } else if (DataStore.accountExists(email)) {
+                JOptionPane.showMessageDialog(signupFrame, "An account with this email already exists.", "Error", JOptionPane.ERROR_MESSAGE);
             } else if (password.isEmpty() || confirmPassword.isEmpty()) {
                 JOptionPane.showMessageDialog(signupFrame, "Password cannot be empty.", "Error", JOptionPane.ERROR_MESSAGE);
             } else if (password.length() < 8) {
@@ -141,9 +168,12 @@ public class RentalCarApp {
             } else if (!password.equals(confirmPassword)) {
                 JOptionPane.showMessageDialog(signupFrame, "Passwords do not match.", "Error", JOptionPane.ERROR_MESSAGE);
             } else {
+                DataStore.addAccount(email, password);
                 JOptionPane.showMessageDialog(signupFrame, "Sign Up Successful!", "Success", JOptionPane.INFORMATION_MESSAGE);
                 signupFrame.dispose();
-                mainFrame.setVisible(true);
+                authFrame.dispose();
+                mainFrame.dispose();
+                new CustomerDashboard(email.toLowerCase());
             }
         });
 
@@ -165,16 +195,14 @@ public class RentalCarApp {
     }
 
     private boolean isValidEmail(String email) {
-        String emailRegex = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,6}$";
+        String emailRegex = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$";
         return Pattern.matches(emailRegex, email);
     }
 
-    private void setupFrame(JFrame frame)
-     {
+    private void setupFrame(JFrame frame) {
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(FRAME_WIDTH, FRAME_HEIGHT);
         frame.setLocationRelativeTo(null);
         frame.setLayout(new BorderLayout());
-
     }
 }
