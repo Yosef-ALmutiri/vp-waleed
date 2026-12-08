@@ -1,26 +1,15 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package com.mycompany.rentalcarapp;
 
-/**
- *
- * @author HUAWEI
- */
 import java.awt.*;
-import java.util.ArrayList;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
 public class AdminDashboard {
     private JFrame adminFrame;
-    private ArrayList<Vehicle> vehicleInventory;
-    private ArrayList<Rental> rentalHistory;
+    private DefaultTableModel inventoryModel;
+    private DefaultTableModel historyModel;
 
     public AdminDashboard() {
-        vehicleInventory = new ArrayList<>();
-        rentalHistory = new ArrayList<>();
         setupAdminDashboard();
     }
 
@@ -33,12 +22,16 @@ public class AdminDashboard {
         JTabbedPane tabbedPane = new JTabbedPane();
 
         // Vehicle Inventory Tab
-        JPanel inventoryPanel = createInventoryPanel();
-        tabbedPane.add("Vehicle Inventory", inventoryPanel);
+        tabbedPane.add("Vehicle Inventory", createInventoryPanel());
 
         // Rental History Tab
-        JPanel historyPanel = createHistoryPanel();
-        tabbedPane.add("Rental History", historyPanel);
+        tabbedPane.add("Rental History", createHistoryPanel());
+
+        // Refresh the tables every time a tab is opened
+        tabbedPane.addChangeListener(e -> {
+            loadInventory();
+            loadHistory();
+        });
 
         adminFrame.add(tabbedPane);
         adminFrame.setVisible(true);
@@ -48,10 +41,16 @@ public class AdminDashboard {
         JPanel panel = new JPanel(new BorderLayout());
 
         // Table for displaying inventory
-        String[] columnNames = {"Vehicle ID", "Make", "Model", "Year", "Availability"};
-        DefaultTableModel tableModel = new DefaultTableModel(columnNames, 0);
-        JTable table = new JTable(tableModel);
+        String[] columnNames = {"Vehicle ID", "Make", "Model", "Year", "Price/Day ($)", "Availability"};
+        inventoryModel = new DefaultTableModel(columnNames, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable table = new JTable(inventoryModel);
         panel.add(new JScrollPane(table), BorderLayout.CENTER);
+        loadInventory();
 
         // Buttons for inventory management
         JPanel buttonPanel = new JPanel();
@@ -63,14 +62,46 @@ public class AdminDashboard {
         buttonPanel.add(deleteButton);
         panel.add(buttonPanel, BorderLayout.SOUTH);
 
-        // Add button functionality
         addButton.addActionListener(e -> {
-            String id = JOptionPane.showInputDialog(adminFrame, "Enter Vehicle ID:");
-            String make = JOptionPane.showInputDialog(adminFrame, "Enter Make:");
-            String model = JOptionPane.showInputDialog(adminFrame, "Enter Model:");
-            String year = JOptionPane.showInputDialog(adminFrame, "Enter Year:");
-            vehicleInventory.add(new Vehicle(id, make, model, year, true));
-            tableModel.addRow(new Object[]{id, make, model, year, "Available"});
+            String id = askText("Enter Vehicle ID:", "");
+            if (id == null) return;
+            if (DataStore.findVehicle(id) != null) {
+                showError("A vehicle with ID " + id + " already exists.");
+                return;
+            }
+            Vehicle vehicle = askVehicleDetails(id, null);
+            if (vehicle != null) {
+                DataStore.getVehicles().add(vehicle);
+                loadInventory();
+            }
+        });
+
+        editButton.addActionListener(e -> {
+            Vehicle selected = getSelectedVehicle(table);
+            if (selected == null) return;
+            Vehicle updated = askVehicleDetails(selected.getId(), selected);
+            if (updated != null) {
+                selected.setMake(updated.getMake());
+                selected.setModel(updated.getModel());
+                selected.setYear(updated.getYear());
+                selected.setPricePerDay(updated.getPricePerDay());
+                loadInventory();
+            }
+        });
+
+        deleteButton.addActionListener(e -> {
+            Vehicle selected = getSelectedVehicle(table);
+            if (selected == null) return;
+            if (!selected.isAvailable()) {
+                showError("This vehicle is reserved and cannot be deleted.");
+                return;
+            }
+            int confirm = JOptionPane.showConfirmDialog(adminFrame,
+                    "Delete " + selected.getName() + "?", "Confirm Delete", JOptionPane.YES_NO_OPTION);
+            if (confirm == JOptionPane.YES_OPTION) {
+                DataStore.getVehicles().remove(selected);
+                loadInventory();
+            }
         });
 
         return panel;
@@ -81,41 +112,74 @@ public class AdminDashboard {
 
         // Table for displaying rental history
         String[] columnNames = {"Rental ID", "Customer", "Vehicle", "Date", "Status"};
-        DefaultTableModel tableModel = new DefaultTableModel(columnNames, 0);
-        JTable table = new JTable(tableModel);
+        historyModel = new DefaultTableModel(columnNames, 0);
+        JTable table = new JTable(historyModel);
+        table.setEnabled(false);
         panel.add(new JScrollPane(table), BorderLayout.CENTER);
+        loadHistory();
 
         return panel;
     }
-}
 
-class Vehicle {
-    private String id, make, model, year;
-    private boolean available;
-
-    public Vehicle(String id, String make, String model, String year, boolean available) {
-        this.id = id;
-        this.make = make;
-        this.model = model;
-        this.year = year;
-        this.available = available;
+    private void loadInventory() {
+        inventoryModel.setRowCount(0);
+        for (Vehicle v : DataStore.getVehicles()) {
+            inventoryModel.addRow(new Object[]{v.getId(), v.getMake(), v.getModel(), v.getYear(),
+                    v.getPricePerDay(), v.getStatusText()});
+        }
     }
 
-    // Getters and setters can be added as needed
-}
-
-class Rental {
-    private String rentalId, customer, vehicle, date, status;
-
-    public Rental(String rentalId, String customer, String vehicle, String date, String status) {
-        this.rentalId = rentalId;
-        this.customer = customer;
-        this.vehicle = vehicle;
-        this.date = date;
-        this.status = status;
+    private void loadHistory() {
+        historyModel.setRowCount(0);
+        for (Rental r : DataStore.getRentals()) {
+            historyModel.addRow(new Object[]{r.getRentalId(), r.getCustomer(), r.getVehicle(), r.getDate(), r.getStatus()});
+        }
     }
 
-    // Getters and setters can be added as needed
+    private Vehicle getSelectedVehicle(JTable table) {
+        int row = table.getSelectedRow();
+        if (row == -1) {
+            JOptionPane.showMessageDialog(adminFrame, "Please select a vehicle first!");
+            return null;
+        }
+        return DataStore.findVehicle((String) inventoryModel.getValueAt(row, 0));
+    }
+
+    /** Asks for make, model, year and price. Returns null if the admin cancels. */
+    private Vehicle askVehicleDetails(String id, Vehicle current) {
+        String make = askText("Enter Make:", current == null ? "" : current.getMake());
+        if (make == null) return null;
+        String model = askText("Enter Model:", current == null ? "" : current.getModel());
+        if (model == null) return null;
+        String year = askText("Enter Year:", current == null ? "" : current.getYear());
+        if (year == null) return null;
+        if (!year.matches("\\d{4}")) {
+            showError("Year must be 4 digits, for example 2025.");
+            return null;
+        }
+        String price = askText("Enter Price per Day ($):", current == null ? "" : String.valueOf(current.getPricePerDay()));
+        if (price == null) return null;
+        if (!price.matches("\\d+") || Integer.parseInt(price) <= 0) {
+            showError("Price must be a whole number greater than 0.");
+            return null;
+        }
+        return new Vehicle(id, make, model, year, Integer.parseInt(price));
+    }
+
+    /** Shows an input dialog. Returns null if the admin cancels or leaves it empty. */
+    private String askText(String message, String initialValue) {
+        String value = (String) JOptionPane.showInputDialog(adminFrame, message, "Vehicle",
+                JOptionPane.QUESTION_MESSAGE, null, null, initialValue);
+        if (value == null) return null;
+        value = value.trim();
+        if (value.isEmpty()) {
+            showError("This field cannot be empty.");
+            return null;
+        }
+        return value;
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(adminFrame, message, "Error", JOptionPane.ERROR_MESSAGE);
+    }
 }
-
-
